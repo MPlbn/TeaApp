@@ -24,4 +24,5 @@ export type TeaListQueryParams = {
     page: number;
     pageSize: number;
     type: TeaType | null;
+    name: string | null;
 }

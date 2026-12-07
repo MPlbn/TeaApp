@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.Authorization;
 using TeaApp.Api.Data;
 using TeaApp.Api.DTOs;
 using TeaApp.Api.Models;
+using Microsoft.OpenApi;
 
 namespace TeaApp.Api.Controllers;
 
@@ -19,12 +20,17 @@ public class TeaController(TeaDbContext dbContext) : ControllerBase {
     public async Task<ActionResult<PagintatedResponseDTO<TeaListItemResponseDTO>>> GetPublicTeas(
         [FromQuery(Name = "Page")] int Page,
         [FromQuery(Name = "PageSize")] int PageSize,
-        [FromQuery(Name = "Type")] TeaType? Type
+        [FromQuery(Name = "Type")] TeaType? Type,
+        [FromQuery(Name = "Name")] string? Name
     ) {
         var query = _dbContext.TeaDbSet.Where(tea => tea.IsPublic);
 
         if (Type.HasValue) {
             query = query.Where(tea => tea.Type == Type.Value);
+        }
+
+        if (!string.IsNullOrWhiteSpace(Name)) {
+            query = query.Where(tea => EF.Functions.ILike(tea.Name, $"%{Name}%"));
         }
 
         var totalCount = await query.CountAsync();
@@ -59,7 +65,8 @@ public class TeaController(TeaDbContext dbContext) : ControllerBase {
     public async Task<ActionResult<PagintatedResponseDTO<TeaListItemResponseDTO>>> GetPrivateTeas(
         [FromQuery(Name = "Page")] int Page,
         [FromQuery(Name = "PageSize")] int PageSize,
-        [FromQuery(Name = "Type")] TeaType? Type
+        [FromQuery(Name = "Type")] TeaType? Type,
+        [FromQuery(Name = "Name")] string? Name
     ) {
         var userId = User.FindFirstValue(ClaimTypes.NameIdentifier);
 
@@ -67,6 +74,10 @@ public class TeaController(TeaDbContext dbContext) : ControllerBase {
 
         if (Type.HasValue) {
             query = query.Where(tea => tea.Type == Type.Value);
+        }
+
+        if (!string.IsNullOrWhiteSpace(Name)) {
+            query = query.Where(tea => EF.Functions.ILike(tea.Name, $"%{Name}%"));
         }
 
         var totalCount = await query.CountAsync();

@@ -138,24 +138,26 @@ export const teaApi = createApi({
     endpoints: (build) => ({
         //Tea
         getAllTeasForList: build.query<PaginatedResponse<ShortTea>, TeaListQueryParams>({
-            query: ({ page, pageSize, type }) => ({
+            query: ({ page, pageSize, type, name }) => ({
                 url: PUBLIC_TEA_URL,
                 params: {
                     page,
                     pageSize,
-                    type: type ?? undefined
+                    type: type ?? undefined,
+                    name: name ?? undefined
                 }
             }),
             providesTags: [TAG_TEA_PUBLIC]
         }),
 
         getAllTeasPrivateForList: build.query<PaginatedResponse<ShortTea>, TeaListQueryParams>({
-            query: ({ page, pageSize, type }) => ({
+            query: ({ page, pageSize, type, name }) => ({
                 url: PRIVATE_TEA_URL,
                 params: {
                     page,
                     pageSize,
-                    type: type ?? undefined
+                    type: type ?? undefined,
+                    name: name ?? undefined
                 }
             }),
             providesTags: [TAG_TEA_PRIVATE]

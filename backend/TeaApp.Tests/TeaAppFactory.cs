@@ -8,6 +8,10 @@ namespace TeaApp.Tests;
 public class TeaAppFactory : WebApplicationFactory<Program> {
 
     public TeaAppFactory() {
+        Environment.SetEnvironmentVariable(
+            "DOTNET_USE_POLLING_FILE_WATCHER",
+            "1"
+        );
         var envPath = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../../../.env"));
 
         Env.Load(envPath);

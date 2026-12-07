@@ -525,7 +525,4 @@ public class AuthTests(TeaAppFactory factory) : IClassFixture<TeaAppFactory> {
 
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
     }
-
-
-
 }

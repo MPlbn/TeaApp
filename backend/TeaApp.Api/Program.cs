@@ -11,10 +11,62 @@ using System.Security.Cryptography.X509Certificates;
 using TeaApp.Api.Services.Requests;
 using TeaApp.Api.Services.Requests.Handlers;
 using TeaApp.Api.Services.Requests.Mappers;
+using System.Threading.RateLimiting;
+using Microsoft.AspNetCore.Diagnostics;
+using Microsoft.AspNetCore.Mvc;
+using System.Text.Json;
+
+const int LOGIN_LIMIT = 10;
+const int REGISTER_LIMIT = 5;
+const int REFRESH_LIMIT = 30;
 
 var builder = WebApplication.CreateBuilder(args);
 
 builder.Services.AddOpenApi();
+
+if (!builder.Environment.IsEnvironment("Testing")) {
+
+    builder.Services.AddRateLimiter(options => {
+        options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+
+        options.AddPolicy("LoginPolicy", context =>
+            RateLimitPartition.GetFixedWindowLimiter(
+                partitionKey: context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+                factory: _ => new FixedWindowRateLimiterOptions {
+                    PermitLimit = LOGIN_LIMIT,
+                    Window = TimeSpan.FromMinutes(1),
+                    QueueLimit = 0,
+                    AutoReplenishment = true
+                }
+            )
+        );
+
+        options.AddPolicy("RegisterPolicy", context =>
+            RateLimitPartition.GetFixedWindowLimiter(
+                partitionKey: context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+                factory: _ => new FixedWindowRateLimiterOptions {
+                    PermitLimit = REGISTER_LIMIT,
+                    Window = TimeSpan.FromHours(1),
+                    QueueLimit = 0,
+                    AutoReplenishment = true
+                }
+            )
+        );
+
+        options.AddPolicy("RefreshPolicy", context =>
+            RateLimitPartition.GetFixedWindowLimiter(
+                partitionKey: context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+                factory: _ => new FixedWindowRateLimiterOptions {
+                    PermitLimit = REFRESH_LIMIT,
+                    Window = TimeSpan.FromMinutes(1),
+                    QueueLimit = 0,
+                    AutoReplenishment = true
+                }
+            )
+        );
+    });
+}
+
 
 builder.Services.AddControllers();
 
@@ -127,14 +179,56 @@ if (app.Environment.IsDevelopment()) {
     });
 }
 
+app.UseExceptionHandler(errorApp => {
+    errorApp.Run(async context => {
+        var exceptionFeature = context.Features.Get<IExceptionHandlerPathFeature>();
+
+        var logger = context.RequestServices
+            .GetRequiredService<ILogger<Program>>();
+
+        logger.LogError(
+            exceptionFeature?.Error,
+            "Unhandled exception occurred while processing request {Method} {Path}. TraceId: {TraceId}",
+            context.Request.Method,
+            context.Request.Path,
+            context.TraceIdentifier
+        );
+
+        context.Response.StatusCode = StatusCodes.Status500InternalServerError;
+        context.Response.ContentType = "application/problem+json";
+
+        await JsonSerializer.SerializeAsync(
+            context.Response.Body,
+            new ProblemDetails {
+                Status = StatusCodes.Status500InternalServerError,
+                Title = "An unexpected error occurred.",
+                Detail = $"An error occurred while processing your request. Reference: {context.TraceIdentifier}"
+            }
+        );
+    });
+});
+
+app.UseHttpsRedirection();
+
+app.UseRouting();
+
 app.UseCors("TeaAppPolicy");
 
 app.UseAuthentication();
+
+if (!app.Environment.IsEnvironment("Testing")) {
+    app.UseRateLimiter();
+}
+
 app.UseAuthorization();
 
 app.MapControllers();
 
-app.UseHttpsRedirection();
+if (app.Environment.IsEnvironment("Testing")) {
+    app.MapGet("/test/throw", () => {
+        throw new InvalidOperationException("Sensitive exception details");
+    });
+}
 
 app.Run();
 

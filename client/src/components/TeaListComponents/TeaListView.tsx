@@ -23,12 +23,14 @@ type TeaListViewProps = {
 
 const TeaListView = (props: TeaListViewProps) => {
     const [selectedTeaType, setSelectedTeaType] = useState<TeaType | null>(null);
+    const [selectedTeaName, setSelectedTeaName] = useState<string | null>(null);
     const [currentPage, setCurrentPage] = useState<number>(1);
 
     const queryParams = {
         page: currentPage,
         pageSize: PAGE_SIZE,
-        type: selectedTeaType
+        type: selectedTeaType,
+        name: selectedTeaName
     } as TeaListQueryParams;
 
     const publicQuery = useGetAllTeasForListQuery(queryParams, { skip: !props.isPublic });
@@ -42,6 +44,12 @@ const TeaListView = (props: TeaListViewProps) => {
 
     const handleTeaTypeChange = (type: TeaType | null) => {
         setSelectedTeaType(type);
+        setCurrentPage(1);
+    }
+
+    const handleTeaNameSearchChange = (name: string | null) => {
+        setSelectedTeaName(name);
+        console.log(selectedTeaName);
         setCurrentPage(1);
     }
 
@@ -62,6 +70,7 @@ const TeaListView = (props: TeaListViewProps) => {
             <TeaListFilter
                 selectedTeaType={selectedTeaType}
                 onTeaTypeChange={handleTeaTypeChange}
+                onSelectedTeaNameChange={handleTeaNameSearchChange}
             />
 
             <Text c="dimmed" size="sm">

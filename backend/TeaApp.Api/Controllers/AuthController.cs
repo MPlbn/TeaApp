@@ -8,6 +8,7 @@ using TeaApp.Api.Data;
 using TeaApp.Api.DTOs.Auth;
 using TeaApp.Api.Models;
 using TeaApp.Api.Services;
+using Microsoft.AspNetCore.RateLimiting;
 
 namespace TeaApp.Api.Controllers;
 
@@ -44,6 +45,7 @@ public class AuthController(
         });
     }
 
+    [EnableRateLimiting("RegisterPolicy")]
     [HttpPost("register")]
     public async Task<IActionResult> Register(RegisterRequestDTO request) {
         var existingUser = await _userManager.FindByEmailAsync(request.Email);
@@ -64,6 +66,7 @@ public class AuthController(
         return Ok("Account created Successfully!");
     }
 
+    [EnableRateLimiting("LoginPolicy")]
     [HttpPost("login")]
     public async Task<IActionResult> Login(LoginRequestDTO request) {
         var user = await _userManager.FindByNameAsync(request.Login);
@@ -102,6 +105,7 @@ public class AuthController(
         return Ok();
     }
 
+    [EnableRateLimiting("RefreshPolicy")]
     [HttpPost("refresh")]
     public async Task<IActionResult> GrantNewAccessAndRefreshToken(RefreshTokenRequestDTO request) {
         if (string.IsNullOrWhiteSpace(request.RefreshToken)) return BadRequest("Refresh token is required.");
