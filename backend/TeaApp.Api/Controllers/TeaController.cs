@@ -273,6 +273,7 @@ public class TeaController(TeaDbContext dbContext) : ControllerBase {
         var isAdmin = User.IsInRole("Admin");
         if (tea.IsPublic && isAdmin) return true;
         if (tea.OwnerId == userId) return true;
+        if (userId != null && tea.OwnerId == userId) return true;
 
         return false;
     }

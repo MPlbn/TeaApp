@@ -1,8 +1,10 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.IdentityModel.Tokens;
 using System.Text;
+using System.Net;
 using TeaApp.Api.Data;
 using TeaApp.Api.Models;
 using TeaApp.Api.Services;
@@ -23,6 +25,20 @@ const int REFRESH_LIMIT = 30;
 var builder = WebApplication.CreateBuilder(args);
 
 builder.Services.AddOpenApi();
+
+if (builder.Environment.IsProduction()) {
+    builder.Services
+        .Configure<ForwardedHeadersOptions>(options => {
+            options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
+            options.ForwardedForHeaderName = "CF-Connecting-IP";
+            options.ForwardLimit = 1;
+
+            var proxyIp = builder.Configuration["Cloudflare:ProxyIp"]
+            ?? throw new InvalidOperationException("Cloudflare:ProxyIp is not configured");
+
+            options.KnownProxies.Add(IPAddress.Parse(proxyIp));
+        });
+}
 
 if (!builder.Environment.IsEnvironment("Testing")) {
 
@@ -177,6 +193,9 @@ if (app.Environment.IsDevelopment()) {
     app.UseSwaggerUI(options => {
         options.SwaggerEndpoint("/openapi/v1.json", "TeaApp API v1");
     });
+}
+if (app.Environment.IsProduction()) {
+    app.UseForwardedHeaders();
 }
 
 app.UseExceptionHandler(errorApp => {

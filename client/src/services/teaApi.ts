@@ -340,13 +340,26 @@ export const teaApi = createApi({
         }),
 
         // Requests
-        getPendingRequests: build.query<RequestResponse[], void>({
-            query: () => `${REQUEST_URL}/pending`,
+        getPendingRequests: build.query<PaginatedResponse<RequestResponse>, { page: number; pageSize: number }>({
+            query: ({ page, pageSize }) => ({
+                url: `${REQUEST_URL}/pending`,
+                params: {
+                    page,
+                    pageSize
+                }
+            }),
             providesTags: [TAG_REQUEST_PENDING]
         }),
 
-        getUserRequests: build.query<RequestResponse[], void>({
-            query: () => `${REQUEST_URL}/mine`,
+        getUserRequests: build.query<PaginatedResponse<RequestResponse>, { page: number; pageSize: number; requestType?: RequestType }>({
+            query: ({ page, pageSize, requestType }) => ({
+                url: `${REQUEST_URL}/mine`,
+                params: {
+                    page,
+                    pageSize,
+                    requestType: requestType ?? undefined
+                }
+            }),
             providesTags: [TAG_REQUEST_USER]
         }),
 

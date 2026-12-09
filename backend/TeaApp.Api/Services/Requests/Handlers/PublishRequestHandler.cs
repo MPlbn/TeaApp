@@ -16,8 +16,8 @@ public class PublishRequestHandler(TeaDbContext dbContext) : IRequestHandler {
         CancellationToken cancellationToken = default
     ) {
         var publishRequest = await _dbContext.PublishRequestSet
-        .Include(publishRequest => publishRequest.Tea)
-        .FirstOrDefaultAsync(publishRequest => publishRequest.Id == request.Id, cancellationToken)
+            .Include(publishRequest => publishRequest.Tea)
+            .FirstOrDefaultAsync(publishRequest => publishRequest.Id == request.Id, cancellationToken)
         ?? throw new InvalidOperationException("Publish request details not found.");
 
         switch (status) {

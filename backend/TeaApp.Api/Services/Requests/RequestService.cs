@@ -1,7 +1,7 @@
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using TeaApp.Api.Data;
-using TeaApp.Api.DTOs.PublishRequest;
+using TeaApp.Api.DTOs;
 using TeaApp.Api.DTOs.Request;
 using TeaApp.Api.Models;
 using TeaApp.Api.Services.Requests.Handlers;
@@ -33,54 +33,124 @@ public class RequestService(
             throw new ArgumentException("Invalid resolution status.", nameof(status));
         }
 
-        var request = await _dbContext.RequestSet.FirstOrDefaultAsync(xRequest => xRequest.Id == requestId, cancellationToken)
-        ?? throw new KeyNotFoundException("Request not found.");
+        var transaction = _dbContext.Database.CurrentTransaction == null ? await _dbContext.Database.BeginTransactionAsync(cancellationToken) : null;
 
-        if (request.Status != RequestStatus.Pending) {
-            throw new InvalidOperationException("Request has already been resolved.");
+        try {
+            var request = await _dbContext.RequestSet.FirstOrDefaultAsync(xRequest => xRequest.Id == requestId, cancellationToken)
+            ?? throw new KeyNotFoundException("Request not found.");
+
+            var now = DateTime.UtcNow;
+
+            var updatedRows = await _dbContext.RequestSet
+                .Where(xRequest => xRequest.Id == requestId && xRequest.Status == RequestStatus.Pending)
+                .ExecuteUpdateAsync(setters => setters
+                    .SetProperty(xRequest => xRequest.Status, status)
+                    .SetProperty(xRequest => xRequest.ResolvingAdminId, adminId)
+                    .SetProperty(xRequest => xRequest.ResolvedAt, now)
+                    .SetProperty(xRequest => xRequest.ResolutionMessage, resolutionMessage),
+                    cancellationToken);
+
+            if (updatedRows == 0) throw new InvalidOperationException("Request has already been resolved");
+
+
+            var handler = _handlers.FirstOrDefault(xRequest => xRequest.Type == request.Type)
+            ?? throw new KeyNotFoundException($"Hanlder for request Type {request.Type} not found");
+
+            await handler.HandleAsync(request, status, cancellationToken);
+
+            request.Status = status;
+            request.ResolvingAdminId = adminId;
+            request.ResolvedAt = DateTime.UtcNow;
+            request.ResolutionMessage = resolutionMessage;
+
+            await _dbContext.SaveChangesAsync(cancellationToken);
+
+            if (transaction != null) await transaction.CommitAsync(cancellationToken);
+        }
+        catch {
+            if (transaction != null) await transaction.RollbackAsync(cancellationToken);
+
+            throw;
+        }
+        finally {
+            if (transaction != null) await transaction.DisposeAsync();
         }
 
-        var handler = _handlers.FirstOrDefault(xRequest => xRequest.Type == request.Type)
-        ?? throw new KeyNotFoundException($"Hanlder for request Type {request.Type} not found");
-
-        await handler.HandleAsync(request, status, cancellationToken);
-
-        request.Status = status;
-        request.ResolvingAdminId = adminId;
-        request.ResolvedAt = DateTime.UtcNow;
-        request.ResolutionMessage = resolutionMessage;
-
-        await _dbContext.SaveChangesAsync(cancellationToken);
     }
-    public async Task<List<RequestListResponseDTO>> GetPendingRequestsAsync(CancellationToken cancellationToken = default) {
-        var requests = await _dbContext.RequestSet
-            .Include(request => request.Owner)
-            .Where(request => request.Status == RequestStatus.Pending)
-            .OrderBy(request => request.CreatedAt)
-            .ToListAsync(cancellationToken);
-
-        return await MapRequestsToDTOAsync(requests, cancellationToken);
-    }
-
-    public async Task<List<RequestListResponseDTO>> GetUserRequestsAsync(
-        string ownerId,
-        RequestType? requestType,
+    public async Task<PagintatedResponseDTO<RequestListResponseDTO>> GetPendingRequestsAsync(
+        int page,
+        int pageSize,
         CancellationToken cancellationToken = default) {
 
+        page = Math.Max(1, page);
+        pageSize = Math.Clamp(pageSize, 1, 50);
+
         var query = _dbContext.RequestSet
+            .AsNoTracking()
+            .Where(request => request.Status == RequestStatus.Pending);
+
+
+
+        var totalCount = await query.CountAsync(cancellationToken);
+
+        var requests = await query
             .Include(request => request.Owner)
             .Include(request => request.ResolvingAdmin)
+            .OrderBy(request => request.CreatedAt)
+            .ThenBy(request => request.Id)
+            .Skip((page - 1) * pageSize)
+            .Take(pageSize)
+            .ToListAsync(cancellationToken);
+
+        var mappedRequests = await MapRequestsToDTOAsync(requests, cancellationToken);
+
+        return new PagintatedResponseDTO<RequestListResponseDTO> {
+            Items = mappedRequests,
+            Page = page,
+            PageSize = pageSize,
+            TotalCount = totalCount,
+            TotalPages = (int)Math.Ceiling(totalCount / (double)pageSize)
+        };
+    }
+
+    public async Task<PagintatedResponseDTO<RequestListResponseDTO>> GetUserRequestsAsync(
+        string ownerId,
+        RequestType? requestType,
+        int page,
+        int pageSize,
+        CancellationToken cancellationToken = default) {
+
+        page = Math.Max(1, page);
+        pageSize = Math.Clamp(pageSize, 1, 50);
+
+        var query = _dbContext.RequestSet
+            .AsNoTracking()
             .Where(request => request.OwnerId == ownerId);
 
         if (requestType.HasValue) {
             query = query.Where(request => request.Type == requestType.Value);
         }
 
+        var totalCount = await query.CountAsync(cancellationToken);
+
         var requests = await query
-            .OrderByDescending(request => request.CreatedAt)
+            .Include(request => request.Owner)
+            .Include(request => request.ResolvingAdmin)
+            .OrderBy(request => request.CreatedAt)
+            .ThenBy(request => request.Id)
+            .Skip((page - 1) * pageSize)
+            .Take(pageSize)
             .ToListAsync(cancellationToken);
 
-        return await MapRequestsToDTOAsync(requests, cancellationToken);
+        var mappedRequests = await MapRequestsToDTOAsync(requests, cancellationToken);
+
+        return new PagintatedResponseDTO<RequestListResponseDTO> {
+            Items = mappedRequests,
+            Page = page,
+            PageSize = pageSize,
+            TotalCount = totalCount,
+            TotalPages = (int)Math.Ceiling(totalCount / (double)pageSize)
+        };
     }
 
     public async Task CreateRequestAsync(
@@ -156,33 +226,39 @@ public class RequestService(
         return await handler.IsPendingRequestAlreadyPresent(targetId, cancellationToken);
     }
 
-    private async Task<RequestListResponseDTO> MapRequestToDTOAsync(Request request, CancellationToken cancellationToken = default) {
-        var mapper = _mappers.FirstOrDefault(xRequest => xRequest.Type == request.Type)
-        ?? throw new InvalidOperationException($"Mapper for requested type {request.Type} not found.");
-
-        var details = await mapper.MapAsync(request, cancellationToken);
-
-        return new RequestListResponseDTO {
-            Id = request.Id,
-            Type = request.Type,
-            Status = request.Status,
-            OwnerId = request.OwnerId,
-            OwnerUserName = request.Owner?.UserName ?? "Unknown",
-            CreatedAt = request.CreatedAt,
-            ResolvedAt = request.ResolvedAt,
-            ResolutionMessage = request.ResolutionMessage,
-            Details = details,
-            ResolverUserName = request.ResolvingAdmin?.UserName ?? "Unknown"
-        };
-    }
-
     private async Task<List<RequestListResponseDTO>> MapRequestsToDTOAsync(List<Request> requests, CancellationToken cancellationToken) {
-        var mappedRequests = new List<RequestListResponseDTO>();
+        var mappedDetails = new Dictionary<int, object>();
 
-        foreach (var request in requests) {
-            mappedRequests.Add(await MapRequestToDTOAsync(request, cancellationToken));
+        foreach (var group in requests.GroupBy(request => request.Type)) {
+            var mapper = _mappers.FirstOrDefault(mapper => mapper.Type == group.Key)
+            ?? throw new InvalidOperationException($"Mapper for request type {group.Key} not found.");
+
+            var details = await mapper.MapManyAsync(group.ToList(), cancellationToken);
+
+            foreach (var detail in details) {
+                mappedDetails.Add(detail.Key, detail.Value);
+            }
         }
 
-        return mappedRequests;
+        return requests.Select(request => {
+            if (!mappedDetails.TryGetValue(request.Id, out var details)) {
+                throw new InvalidOperationException(
+                    $"Details for request {request.Id} not found."
+                );
+            }
+
+            return new RequestListResponseDTO {
+                Id = request.Id,
+                Type = request.Type,
+                Status = request.Status,
+                OwnerId = request.OwnerId,
+                OwnerUserName = request.Owner?.UserName ?? "Unknown",
+                CreatedAt = request.CreatedAt,
+                ResolvedAt = request.ResolvedAt,
+                ResolutionMessage = request.ResolutionMessage,
+                Details = details,
+                ResolverUserName = request.ResolvingAdmin?.UserName ?? "Unknown"
+            };
+        }).ToList();
     }
 }

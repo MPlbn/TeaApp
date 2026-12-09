@@ -1,0 +1,65 @@
+services:
+  tea-database:
+    image: postgres:18
+    container_name: teaapp-postgres-prod
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${DB_NAME:?DB_NAME is required}
+      POSTGRES_USER: ${DB_USER:?DB_USER is required}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD is required}
+    volumes:
+      - postgres_prod_data:/var/lib/postgresql
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - pg_isready -U "$${POSTGRES_USER}" -d "$${POSTGRES_DB}"
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    networks:
+      - tea-internal
+
+  api:
+    build:
+      context: ./backend/TeaApp.Api
+      dockerfile: Dockerfile
+    container_name: teaapp-api-prod
+    restart: unless-stopped
+    environment:
+      ASPNETCORE_ENVIRONMENT: Production
+      ASPNETCORE_HTTP_PORTS: "8080"
+
+      ConnectionStrings__TeaDatabase: ${API_CONNECTION_STRING:?API_CONNECTION_STRING is required}
+
+      Jwt__Key: ${JWT_KEY:?JWT_KEY is required}
+      Jwt__Issuer: ${JWT_ISSUER:?JWT_ISSUER is required}
+      Jwt__Audience: ${JWT_AUDIENCE:?JWT_AUDIENCE is required}
+
+      Jwt__AccessTokenExpirationMinutes: ${JWT_ACCESS_TOKEN_EXPIRATION_MINUTES:-15}
+      Jwt__RefreshTokenExpirationDays: ${JWT_REFRESH_TOKEN_EXPIRATION_DAYS:-30}
+
+      DP_CERT_PASSWORD: ${DP_CERT_PASSWORD:?DP_CERT_PASSWORD is required}
+      DP_CERT_PATH: /https/dp-keys.pfx
+
+    ports:
+      - "127.0.0.1:8080:8080"
+
+    depends_on:
+      tea-database:
+        condition: service_healthy
+
+    volumes:
+      - teaapp-dataprotection-keys:/app/DataProtection-Keys
+      - ./secrets/dp-keys.pfx:/https/dp-keys.pfx:ro
+
+    networks:
+      - tea-internal
+
+volumes:
+  postgres_prod_data:
+  teaapp-dataprotection-keys:
+
+networks:
+  tea-internal:
+    internal: true

@@ -1,5 +1,4 @@
 using System.Security.Claims;
-using System.Text.Json;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using TeaApp.Api.DTOs.Request;
@@ -16,8 +15,12 @@ public class RequestController(RequestService requestService) : ControllerBase {
 
     [Authorize(Roles = "Admin")]
     [HttpGet("pending")]
-    public async Task<IActionResult> GetPendingRequests(CancellationToken cancellationToken) {
-        var requests = await _requestService.GetPendingRequestsAsync(cancellationToken);
+    public async Task<IActionResult> GetPendingRequests(
+        [FromQuery] int page = 1,
+        [FromQuery] int pageSize = 10,
+        CancellationToken cancellationToken = default) {
+
+        var requests = await _requestService.GetPendingRequestsAsync(page, pageSize, cancellationToken);
 
         return Ok(requests);
     }
@@ -41,13 +44,16 @@ public class RequestController(RequestService requestService) : ControllerBase {
     [Authorize]
     [HttpGet("mine")]
     public async Task<IActionResult> GetUserRequests(
-        RequestType? RequestType,
-        CancellationToken cancellationToken) {
+        [FromQuery] RequestType? RequestType,
+        [FromQuery] int page = 1,
+        [FromQuery] int pageSize = 10,
+        CancellationToken cancellationToken = default) {
+
         var userId = User.FindFirstValue(ClaimTypes.NameIdentifier);
 
         if (userId == null) return Unauthorized();
 
-        var requests = await _requestService.GetUserRequestsAsync(userId, RequestType, cancellationToken);
+        var requests = await _requestService.GetUserRequestsAsync(userId, RequestType, page, pageSize, cancellationToken);
 
         return Ok(requests);
     }

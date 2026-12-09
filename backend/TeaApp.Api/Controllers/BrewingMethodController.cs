@@ -15,6 +15,7 @@ public class BrewingMethodController(TeaDbContext dbContext) : ControllerBase {
     private readonly TeaDbContext _dbContext = dbContext;
     private const int MAX_BREWINGMETHODS_PER_TEA = 50;
 
+    //TODO later maybe diffrentiate between public/private
     [HttpGet]
     public async Task<ActionResult<IEnumerable<BrewingMethodResponseDTO>>> GetBrewingMethods(
         int? teaId

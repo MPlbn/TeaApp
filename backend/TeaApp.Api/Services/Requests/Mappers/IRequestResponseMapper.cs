@@ -5,5 +5,5 @@ namespace TeaApp.Api.Services.Requests.Mappers;
 public interface IRequestResponseMapper {
     RequestType Type { get; }
 
-    Task<object> MapAsync(Request request, CancellationToken cancellationToken = default);
+    Task<Dictionary<int, object>> MapManyAsync(IEnumerable<Request> requests, CancellationToken cancellationToken = default);
 }

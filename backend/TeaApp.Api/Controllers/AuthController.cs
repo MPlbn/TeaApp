@@ -61,7 +61,13 @@ public class AuthController(
 
         if (!result.Succeeded) return BadRequest(result.Errors);
 
-        await _userManager.AddToRoleAsync(user, "User");
+        var roleResult = await _userManager.AddToRoleAsync(user, "User");
+
+        if (!roleResult.Succeeded) {
+            //TODO check if delete succeeded
+            await _userManager.DeleteAsync(user);
+            return BadRequest(roleResult.Errors);
+        }
 
         return Ok("Account created Successfully!");
     }
@@ -73,6 +79,7 @@ public class AuthController(
         user ??= await _userManager.FindByEmailAsync(request.Login);
         if (user == null) return Unauthorized("Invalid login or password.");
 
+        //TODO maybe use SignInManager.CheckPasswordSignInAsync()
         var isPasswordValid = await _userManager.CheckPasswordAsync(user, request.Password);
         if (!isPasswordValid) return Unauthorized("Invalid login or password");
 
@@ -137,14 +144,29 @@ public class AuthController(
 
         if (user == null) return Unauthorized("Invalid refresh token.");
 
+        await using var transaction = await _context.Database.BeginTransactionAsync();
+
         var accessToken = await _tokenService.GenerateAccessToken(user);
         var (refreshToken, refreshTokenEntity) = _tokenService.CreateRefreshToken(user.Id, storedToken.FamilyId);
 
-        storedToken.RevokedAtUtc = now;
-        storedToken.ReplacedByTokenHash = refreshTokenEntity.TokenHash;
+        var updatedRows = await _context.RefreshTokenSet
+            .Where(token =>
+                token.TokenHash == tokenHash &&
+                token.RevokedAtUtc == null &&
+                token.ExpiresAtUtc > now
+            )
+            .ExecuteUpdateAsync(setters =>
+                setters
+                    .SetProperty(token => token.RevokedAtUtc, now)
+                    .SetProperty(token => token.ReplacedByTokenHash, refreshTokenEntity.TokenHash)
+            );
+
+        if (updatedRows == 0) return Unauthorized("Refresh token has already been used.");
 
         await _context.RefreshTokenSet.AddAsync(refreshTokenEntity);
         await _context.SaveChangesAsync();
+
+        await transaction.CommitAsync();
 
         return Ok(new AuthResponseDTO {
             Token = accessToken,
@@ -165,12 +187,23 @@ public class AuthController(
         var result = await _userManager.ChangePasswordAsync(user, DTO.CurrentPassword, DTO.NewPassword);
         if (!result.Succeeded) return BadRequest(result.Errors);
 
+        var refreshTokens = await _context.RefreshTokenSet
+            .Where(token => token.UserId == userId && token.RevokedAtUtc == null)
+            .ToListAsync();
+
+        var revokedAt = DateTime.UtcNow;
+
+        foreach (var token in refreshTokens) {
+            token.RevokedAtUtc = revokedAt;
+        }
+
         return Ok("Password changed.");
     }
 
     [Authorize]
     [HttpPut("me")]
     public async Task<IActionResult> UpdateProfile(UpdateProfileDTO DTO) {
+        //TODO later change the email changes to use ChangeEmailAsync() once the email confirmation is implemented. Fine for now
         var userId = User.FindFirstValue(ClaimTypes.NameIdentifier);
         if (userId == null) return Unauthorized();
 

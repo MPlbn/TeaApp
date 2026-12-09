@@ -60,12 +60,14 @@ public class TokenService(IConfiguration configuration, UserManager<ApplicationU
     public (string rawRefreshToken, RefreshToken refreshTokenEntity) CreateRefreshToken(string userId, Guid familyId) {
         var rawRefreshToken = GenerateRefreshToken();
 
+        var now = DateTime.UtcNow;
+
         var refreshTokenEntity = new RefreshToken {
             UserId = userId,
             TokenHash = HashRefreshToken(rawRefreshToken),
             FamilyId = familyId,
-            CreatedAtUtc = DateTime.UtcNow,
-            ExpiresAtUtc = DateTime.UtcNow.AddDays(int.Parse(_configuration["Jwt:RefreshTokenExpirationDays"] ?? TokenConstants.DefaultRefreshTokenExpirationDays.ToString()))
+            CreatedAtUtc = now,
+            ExpiresAtUtc = now.AddDays(int.Parse(_configuration["Jwt:RefreshTokenExpirationDays"] ?? TokenConstants.DefaultRefreshTokenExpirationDays.ToString()))
         };
 
         return (rawRefreshToken, refreshTokenEntity);

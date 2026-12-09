@@ -8,7 +8,7 @@ RUN dotnet restore "TeaApp.Api.csproj"
 COPY . .
 RUN dotnet publish "TeaApp.Api.csproj" -c Release -o /app/publish /p:UseAppHost=false
 
-#RUN
+#RUNTIME
 FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS final
 WORKDIR /app
 
@@ -21,5 +21,5 @@ RUN mkdir -p /app/DataProtection-Keys
 COPY --from=build /app/publish .
 ENV ASPNETCORE_HTTP_PORTS=8080
 EXPOSE 8080
-
+USER $APP_UID
 ENTRYPOINT ["dotnet", "TeaApp.Api.dll"]
